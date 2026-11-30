@@ -21,7 +21,7 @@ const double TIP_ROLL_LIMIT      = 15.0;
 double clamp(double v, double lo, double hi);
 
 // ──────────────────────────────────────────────
-// Pre-Auton (lift calibration)
+// Pre-Auton
 // ──────────────────────────────────────────────
 void pre_auton(void) {
   LiftGroup.spin(directionType::rev, 100, velocityUnits::pct);
@@ -31,7 +31,7 @@ void pre_auton(void) {
 }
 
 // ──────────────────────────────────────────────
-// PID Controller (reusable)
+// PID Controller
 // ──────────────────────────────────────────────
 class PID {
 public:
@@ -56,8 +56,8 @@ public:
   }
 
 private:
-  double clamp(double v, double lo, double hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
+  double clamp(double value, double lo, double hi) {
+    return value < lo ? lo : (value > hi ? hi : value);
   }
 };
 
@@ -174,7 +174,7 @@ void usercontrol(void) {
   while (true) {
     // Drive
     int fwd = Controller1.Axis3.position();
-    int trn = Controller1.Axis4.position();
+    int trn = Controller1.Axis1.position();
     int left  = fwd + trn;
     int right = fwd - trn;
 
@@ -235,6 +235,8 @@ int main() {
 }
 
 // Helper
-double clamp(double v, double lo, double hi) {
-  return v < lo ? lo : (v > hi ? hi : v);
+double clamp(double value, double minimum, double maximum) {
+  if (value < minimum) return minimum;
+  if (value > maximum) return maximum;
+  return value;
 }
