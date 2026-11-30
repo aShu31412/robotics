@@ -4,14 +4,256 @@ using namespace vex;
 
 competition Competition;
 
-const double WHEEL_DIAMETER_CM = 3.25 * 2.54;
-const double WHEEL_CIRCUMFERENCE_CM = WHEEL_DIAMETER_CM * 3.14159;
-const double GEAR_RATIO = 60.0 / 36.0;
+// ──────────────────────────────────────────────
+// Robot Physical Constants
+// ──────────────────────────────────────────────
+const double WHEEL_DIAMETER_CM   = 3.25 * 2.54;          // 3.25" wheels → cm
+const double WHEEL_CIRCUMFERENCE = WHEEL_DIAMETER_CM * 3.14159;
+const double GEAR_RATIO          = 60.0 / 36.0;           // motor : wheel
 
+// Lift limits (degrees on lift motor)
+const double LIFT_MAX_HEIGHT     = 1680.0;
+const double LIFT_TIP_HEIGHT     = 1120.0;
+const double LIFT_MIN_POWER_TIP  = 4.0;                   // volts at max height
 
+// Tipping thresholds (degrees from inertial sensor)
+const double TIP_PITCH_LIMIT     = 15.0;                  // forward/back tilt
+const double TIP_ROLL_LIMIT      = 15.0;                  // side tilt
 
+// ──────────────────────────────────────────────
+// PID Controller (reusable)
+// ──────────────────────────────────────────────
+class PID {
+public:
+  double kP, kI, kD;
+  double integral = 0;
+  double lastError = 0;
+  double maxIntegral = 100;
+  double maxOutput = 12.0;  // volts
 
+  PID(double p, double i, double d, double maxOut = 12.0)
+      : kP(p), kI(i), kD(d), maxOutput(maxOut) {}
 
+  void reset() { integral = 0; lastError = 0; }
+
+  double update(double error) {
+    integral += error;
+    integral = clamp(integral, -maxIntegral, maxIntegral);
+
+    double derivative = error - lastError;
+    lastError = error;
+
+    double output = error * kP + integral * kI + derivative * kD;
+    return clamp(output, -maxOutput, maxOutput);
+  }
+
+private:
+  double clamp(double v, double lo, double hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+};
+
+// ──────────────────────────────────────────────
+// Drive Control (uses rotation + inertial sensors)
+// ──────────────────────────────────────────────
+void driveAuton(double maxVoltage, double distance_cm, double turn_angle_deg) {
+  // PID gains
+  PID drivePID(0.35, 0.0, 0.05, maxVoltage);
+  PID turnPID(0.8,  0.0, 0.15, maxVoltage);
+
+  // Convert distance to rotation sensor degrees
+  double targetRotations = (distance_cm / WHEEL_CIRCUMFERENCE) * GEAR_RATIO;
+  double targetDriveDeg  = targetRotations * 360.0;
+
+  RotationSensor.resetPosition();
+  InertialSensor.resetRotation();
+  wait(200, msec);
+
+  bool driveDone = (fabs(distance_cm) < 1.0);
+  bool turnDone  = (fabs(turn_angle_deg) < 1.0);
+
+  while (!(driveDone && turnDone)) {
+    // Sensor readings
+    double currentDriveDeg = RotationSensor.position(rotationUnits::deg);
+    double currentTurnDeg  = InertialSensor.rotation(rotationUnits::deg);
+
+    // Errors
+    double driveError = targetDriveDeg - currentDriveDeg;
+    double turnError  = turn_angle_deg - currentTurnDeg;
+
+    // PID outputs
+    double driveOut = drivePID.update(driveError);
+    double turnOut  = turnPID.update(turnError);
+
+    // Check done
+    if (fabs(driveError) < 15.0) driveDone = true;
+    if (fabs(turnError)  < 2.0)  turnDone  = true;
+
+    if (driveDone) driveOut = 0;
+    if (turnDone)  turnOut  = 0;
+
+    // Arcade mix
+    double left  = driveOut + turnOut;
+    double right = driveOut - turnOut;
+
+    LeftMotor.spin (directionType::fwd, left,  voltageUnits::volt);
+    RightMotor.spin(directionType::fwd, right, voltageUnits::volt);
+
+    wait(20, msec);
+  }
+
+  LeftMotor.stop();
+  RightMotor.stop();
+}
+
+// ──────────────────────────────────────────────
+// Lift Control (PID + inertial tipping protection)
+// ──────────────────────────────────────────────
+void liftTo(double targetDeg, double maxVoltage = 12.0) {
+  PID liftPID(0.35, 0.0, 0.05, maxVoltage);
+  LiftGroup.resetPosition();
+  liftPID.reset();
+
+  while (true) {
+    // Read sensors
+    double currentPos = LiftGroup.position(rotationUnits::deg);
+    double pitch      = InertialSensor.pitch(rotationUnits::deg);   // forward/back tilt
+    double roll       = InertialSensor.roll(rotationUnits::deg);    // side tilt
+
+    // Tipping detection: reduce power if robot is tilting too much
+    bool tipping = (fabs(pitch) > TIP_PITCH_LIMIT) || (fabs(roll) > TIP_ROLL_LIMIT);
+    double tipFactor = tipping ? 0.3 : 1.0;  // cut power to 30% if tipping
+
+    // Height-based power limit (reduce near top)
+    double heightLimit = maxVoltage;
+    if (currentPos > LIFT_TIP_HEIGHT) {
+      double t = (currentPos - LIFT_TIP_HEIGHT) / (LIFT_MAX_HEIGHT - LIFT_TIP_HEIGHT);
+      t = clamp(t, 0.0, 1.0);
+      heightLimit = maxVoltage - (maxVoltage - LIFT_MIN_POWER_TIP) * t;
+    }
+
+    // PID
+    double error = targetDeg - currentPos;
+    double power = liftPID.update(error);
+
+    // Apply limits
+    power = clamp(power, -heightLimit * tipFactor, heightLimit * tipFactor);
+
+    LiftGroup.spin(directionType::fwd, power, voltageUnits::volt);
+
+    if (fabs(error) < 10.0) break;
+    wait(20, msec);
+  }
+  LiftGroup.stop();
+}
+
+// ──────────────────────────────────────────────
+// Claw Control
+// ──────────────────────────────────────────────
+void clawSet(bool open) {
+  open ? Claw.open() : Claw.close();
+}
+
+// ──────────────────────────────────────────────
+// Autonomous Routine
+// ──────────────────────────────────────────────
+void autonomous(void) {
+  driveAuton(10, 50, 0);    // Drive forward 50 cm
+  liftTo(800, 10);          // Raise lift to 800°
+  clawSet(true);            // Open claw
+  wait(300, msec);
+  clawSet(false);           // Close claw
+  wait(300, msec);
+  liftTo(0);                // Lower lift
+  wait(500, msec);
+  driveAuton(10, 0, 90);    // Turn 90° right
+}
+
+// ──────────────────────────────────────────────
+// Driver Control
+// ──────────────────────────────────────────────
+void usercontrol(void) {
+  PID drivePID(0.35, 0.0, 0.05, 12.0);
+  PID liftPID(0.35, 0.0, 0.05, 12.0);
+
+  double liftTarget = 0;
+  bool clawOpen = false, clawHeld = false;
+
+  LiftGroup.resetPosition();
+  liftTarget = LiftGroup.position(rotationUnits::deg);
+
+  while (true) {
+    // ── Drive (arcade + straight correction) ──
+    int fwd = Controller1.Axis3.position();
+    int trn = Controller1.Axis4.position();
+
+    int left  = fwd + trn;
+    int right = fwd - trn;
+
+    double driveError = LeftMotor.position(rotationUnits::deg) - RightMotor.position(rotationUnits::deg);
+    double correction = drivePID.update(driveError);
+
+    left  = clamp(left  - correction, -100, 100);
+    right = clamp(right + correction, -100, 100);
+
+    LeftMotor.spin (directionType::fwd, left,  velocityUnits::pct);
+    RightMotor.spin(directionType::fwd, right, velocityUnits::pct);
+
+    // ── Claw toggle (L1) ──
+    if (Controller1.ButtonL1.pressing()) {
+      if (!clawHeld) {
+        clawOpen = !clawOpen;
+        clawSet(clawOpen);
+        clawHeld = true;
+      }
+    } else {
+      clawHeld = false;
+    }
+
+    // ── Lift control (R1/R2) ──
+    if (Controller1.ButtonR1.pressing()) {
+      liftTarget += 15;
+      liftTarget = clamp(liftTarget, 10, LIFT_MAX_HEIGHT);
+    } else if (Controller1.ButtonR2.pressing()) {
+      liftTarget -= 15;
+      liftTarget = clamp(liftTarget, 10, LIFT_MAX_HEIGHT);
+    }
+
+    double currentPos = LiftGroup.position(rotationUnits::deg);
+    double pitch      = InertialSensor.pitch(rotationUnits::deg);
+    double roll       = InertialSensor.roll(rotationUnits::deg);
+    bool tipping = (fabs(pitch) > TIP_PITCH_LIMIT) || (fabs(roll) > TIP_ROLL_LIMIT);
+    double tipFactor = tipping ? 0.3 : 1.0;
+
+    double heightLimit = 12.0;
+    if (currentPos > LIFT_TIP_HEIGHT) {
+      double t = clamp((currentPos - LIFT_TIP_HEIGHT) / (LIFT_MAX_HEIGHT - LIFT_TIP_HEIGHT), 0.0, 1.0);
+      heightLimit = 12.0 - (12.0 - LIFT_MIN_POWER_TIP) * t;
+    }
+
+    double error = liftTarget - currentPos;
+    double power = liftPID.update(error);
+    power = clamp(power, -heightLimit * tipFactor, heightLimit * tipFactor);
+
+    LiftGroup.spin(directionType::fwd, power, voltageUnits::volt);
+
+    wait(20, msec);
+  }
+}
+
+// ──────────────────────────────────────────────
+// Main
+// ──────────────────────────────────────────────
+int main() {
+  Competition.autonomous(autonomous);
+  Competition.drivercontrol(usercontrol);
+  pre_auton();
+  while (true) wait(100, msec);
+}
+
+// ──────────────────────────────────────────────
+// Pre-Auton (lift calibration)
+// ──────────────────────────────────────────────
 void pre_auton(void) {
   LiftGroup.spin(directionType::rev, 100, velocityUnits::pct);
   wait(500, msec);
@@ -19,265 +261,7 @@ void pre_auton(void) {
   LiftGroup.resetPosition();
 }
 
-
-
-void autonomous(void) {
-  auto driveAuton = [](double maxVoltage, double distance_cm, double turn_angle_deg) {
-    RotationSensor.resetPosition();
-    InertialSensor.resetRotation();
-    wait(200, msec);
-
-    double targetRotations = (distance_cm / WHEEL_CIRCUMFERENCE_CM) * GEAR_RATIO;
-    double targetDegrees = targetRotations * 360.0;
-
-    double kP_drive = 0.35;
-    double kD_drive = 0.05;
-    double kP_turn = 0.8;
-    double kD_turn = 0.15;
-
-    double driveIntegral = 0;
-    double lastDriveError = 0;
-    double turnIntegral = 0;
-    double lastTurnError = 0;
-
-    bool driveDone = false;
-    bool turnDone = false;
-
-    if (fabs(distance_cm) < 1.0) driveDone = true;
-    if (fabs(turn_angle_deg) < 1.0) turnDone = true;
-
-    while (!(driveDone && turnDone)) {
-      double currentRotations = RotationSensor.position(rotationUnits::deg) / 360.0;
-      double currentDegrees = InertialSensor.rotation(rotationUnits::deg);
-
-      double driveError = targetDegrees - (currentRotations * 360.0);
-      double turnError = turn_angle_deg - currentDegrees;
-
-      driveIntegral += driveError;
-      turnIntegral += turnError;
-
-      double driveDerivative = driveError - lastDriveError;
-      double turnDerivative = turnError - lastTurnError;
-
-      lastDriveError = driveError;
-      lastTurnError = turnError;
-
-      double driveOutput = (driveError * kP_drive) + (driveIntegral * 0.0) + (driveDerivative * kD_drive);
-      double turnOutput = (turnError * kP_turn) + (turnIntegral * 0.0) + (turnDerivative * kD_turn);
-
-      if (driveOutput > maxVoltage) driveOutput = maxVoltage;
-      if (driveOutput < -maxVoltage) driveOutput = -maxVoltage;
-      if (turnOutput > maxVoltage) turnOutput = maxVoltage;
-      if (turnOutput < -maxVoltage) turnOutput = -maxVoltage;
-
-      if (fabs(driveError) < 15.0) driveDone = true;
-      if (fabs(turnError) < 2.0) turnDone = true;
-
-      if (driveDone) driveOutput = 0;
-      if (turnDone) turnOutput = 0;
-
-      double leftPower = driveOutput + turnOutput;
-      double rightPower = driveOutput - turnOutput;
-
-      LeftMotor.spin(directionType::fwd, leftPower, voltageUnits::volt);
-      RightMotor.spin(directionType::fwd, rightPower, voltageUnits::volt);
-
-      wait(20, msec);
-    }
-
-    LeftMotor.stop();
-    RightMotor.stop();
-  };
-
-  auto liftTo = [](double targetDeg, double maxVoltage = 12.0) {
-    const double kP = 0.35;
-    const double kD = 0.05;
-    const double MAX_HEIGHT = 1680.0;
-    const double TIP_HEIGHT = 1120.0;
-    const double MIN_POWER_AT_TIP = 4.0;
-
-    LiftGroup.resetPosition();
-    double lastError = 0;
-
-    while (true) {
-      double currentPos = LiftGroup.position(rotationUnits::deg);
-      double error = targetDeg - currentPos;
-      double derivative = error - lastError;
-      lastError = error;
-
-      double power = (error * kP) + (derivative * kD);
-
-      double powerLimit = maxVoltage;
-      if (currentPos > TIP_HEIGHT) {
-        double t = (currentPos - TIP_HEIGHT) / (MAX_HEIGHT - TIP_HEIGHT);
-        if (t > 1.0) t = 1.0;
-        powerLimit = maxVoltage - (maxVoltage - MIN_POWER_AT_TIP) * t;
-      }
-
-      if (power > powerLimit) power = powerLimit;
-      if (power < -powerLimit) power = -powerLimit;
-
-      LiftGroup.spin(directionType::fwd, power, voltageUnits::volt);
-
-      if (fabs(error) < 10.0) break;
-      wait(20, msec);
-    }
-    LiftGroup.stop();
-  };
-
-  auto clawSet = [](bool open) {
-    if (open) Claw.open();
-    else Claw.close();
-  };
-
-  driveAuton(10, 50, 0);
-  liftTo(800, 10);
-  clawSet(true);
-  wait(300, msec);
-  clawSet(false);
-  wait(300, msec);
-  liftTo(0);
-  wait(500, msec);
-  driveAuton(10, 0, 90);
-}
-
-
-
-
-
-
-void usercontrol(void) {
-  class PID {
-   public:
-    double kP, kI, kD;
-    double integral;
-    double lastError;
-    double maxIntegral;
-    double maxOutput;
-
-    PID(double p, double i, double d)
-        : kP(p), kI(i), kD(d), integral(0.0), lastError(0.0),
-          maxIntegral(100.0), maxOutput(100.0) {}
-
-    void reset() {
-      integral = 0.0;
-      lastError = 0.0;
-    }
-
-    double update(double error) {
-      integral += error;
-      if (integral > maxIntegral) integral = maxIntegral;
-      if (integral < -maxIntegral) integral = -maxIntegral;
-
-      double derivative = error - lastError;
-      lastError = error;
-
-      double output = (error * kP) + (integral * kI) + (derivative * kD);
-      if (output > maxOutput) output = maxOutput;
-      if (output < -maxOutput) output = -maxOutput;
-      return output;
-    }
-  };
-
-  PID drivePID(0.35, 0.0, 0.05);
-
-  double kP = 0.35;
-  double kD = 0.05;
-  double liftTarget = 0.0;
-  double lastError = 0.0;
-  const double MAX_HEIGHT = 1680.0;
-  const double TIP_HEIGHT = 1120.0;
-  const double MIN_POWER_AT_TIP = 40.0;
-
-  bool clawOpen = false;
-  bool clawButtonHeld = false;
-
-  LiftGroup.resetPosition();
-  liftTarget = LiftGroup.position(rotationUnits::deg);
-
-  while (1) {
-    int forward = Controller1.Axis3.position();
-    int turn = Controller1.Axis4.position();
-
-    int leftPower = forward + turn;
-    int rightPower = forward - turn;
-
-    double leftPos = LeftMotor.position(rotationUnits::deg);
-    double rightPos = RightMotor.position(rotationUnits::deg);
-    double driveError = leftPos - rightPos;
-    double correction = drivePID.update(driveError);
-
-    leftPower -= correction;
-    rightPower += correction;
-
-    if (leftPower > 100) leftPower = 100;
-    if (leftPower < -100) leftPower = -100;
-    if (rightPower > 100) rightPower = 100;
-    if (rightPower < -100) rightPower = -100;
-
-    LeftMotor.spin(vex::directionType::fwd, leftPower, percent);
-    RightMotor.spin(vex::directionType::fwd, rightPower, percent);
-
-    if (Controller1.ButtonL1.pressing()) {
-      if (!clawButtonHeld) {
-        clawOpen = !clawOpen;
-        clawButtonHeld = true;
-        if (clawOpen) {
-          Claw.open();
-        } else {
-          Claw.close();
-        }
-      }
-    } else {
-      clawButtonHeld = false;
-    }
-
-    if (Controller1.ButtonR1.pressing()) {
-      liftTarget += 15.0;
-      if (liftTarget > MAX_HEIGHT) liftTarget = MAX_HEIGHT;
-    } else if (Controller1.ButtonR2.pressing()) {
-      liftTarget -= 15.0;
-      if (liftTarget < 10.0) liftTarget = 10.0;
-    }
-
-    double currentPos = LiftGroup.position(rotationUnits::deg);
-    double error = liftTarget - currentPos;
-    double derivative = error - lastError;
-    lastError = error;
-
-    double power = (error * kP) + (derivative * kD);
-
-    double powerLimit = 100.0;
-    if (currentPos > TIP_HEIGHT) {
-      double t = (currentPos - TIP_HEIGHT) / (MAX_HEIGHT - TIP_HEIGHT);
-      if (t > 1.0) t = 1.0;
-      powerLimit = 100.0 - (100.0 - MIN_POWER_AT_TIP) * t;
-    }
-
-    if (power > powerLimit) power = powerLimit;
-    if (power < -powerLimit) power = -powerLimit;
-
-    LiftGroup.spin(directionType::fwd, power, velocityUnits::pct);
-
-    wait(20, msec);
-  }
-}
-
-
-
-
-
-
-
-
-
-int main() {
-  Competition.autonomous(autonomous);
-  Competition.drivercontrol(usercontrol);
-
-  pre_auton();
-
-  while (true) {
-    wait(100, msec);
-  }
+// Helper
+double clamp(double v, double lo, double hi) {
+  return v < lo ? lo : (v > hi ? hi : v);
 }
