@@ -63,6 +63,8 @@ private:
 // Autonomous Routine (everything inside)
 // ──────────────────────────────────────────────
 void autonomous(void) {
+  pre_auton();
+
   // Drive lambda
   auto drive = [](double maxVoltage, double distance_cm, double turn_angle_deg) {
     PID drivePID(0.35, 0.0, 0.05, maxVoltage);
@@ -185,7 +187,7 @@ void usercontrol(void) {
 
     // Claw
     if (Controller1.ButtonL1.pressing()) {
-      if (!clawHeld) { clawOpen = !clawOpen; clawSet(clawOpen); clawHeld = true; }
+      if (!clawHeld) { clawOpen = !clawOpen; clawOpen ? Claw.open() : Claw.close(); clawHeld = true; }
     } else { clawHeld = false; }
 
     // Lift
