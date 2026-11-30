@@ -187,7 +187,7 @@ void usercontrol(void) {
 
     // Claw
     if (Controller1.ButtonL1.pressing()) {
-      if (!clawHeld) { clawOpen = !clawOpen; clawOpen ? Claw.open() : Claw.close(); clawHeld = true; }
+      if (!clawHeld) { clawOpen = !clawOpen; if (clawOpen) Claw.open(); else Claw.close(); clawHeld = true; }
     } else { clawHeld = false; }
 
     // Lift
