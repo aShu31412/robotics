@@ -18,6 +18,8 @@ const double LIFT_MIN_POWER_TIP  = 4.0;
 const double TIP_PITCH_LIMIT     = 15.0;
 const double TIP_ROLL_LIMIT      = 15.0;
 
+double clamp(double v, double lo, double hi);
+
 // ──────────────────────────────────────────────
 // Pre-Auton (lift calibration)
 // ──────────────────────────────────────────────
@@ -63,7 +65,7 @@ private:
 // Autonomous Routine (everything inside)
 // ──────────────────────────────────────────────
 void autonomous(void) {
-  pre_auton();
+
 
   // Drive lambda
   auto drive = [](double maxVoltage, double distance_cm, double turn_angle_deg) {
@@ -187,8 +189,14 @@ void usercontrol(void) {
 
     // Claw
     if (Controller1.ButtonL1.pressing()) {
-      if (!clawHeld) { clawOpen = !clawOpen; if (clawOpen) Claw.open(); else Claw.close(); clawHeld = true; }
-    } else { clawHeld = false; }
+      if (!clawHeld) {
+        clawOpen = !clawOpen;
+        clawOpen ? Claw.open() : Claw.close();
+        clawHeld = true;
+      }
+    } else {
+      clawHeld = false;
+    }
 
     // Lift
     if (Controller1.ButtonR1.pressing()) { liftTarget = clamp(liftTarget + 15, 10, LIFT_MAX_HEIGHT); }
