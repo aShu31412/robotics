@@ -1,95 +1,163 @@
-/*----------------------------------------------------------------------------*/
-/*                                                                            */
-/*    Module:       main.cpp                                                  */
-/*    Author:       anshu_tbk5m6c                                             */
-/*    Created:      11/23/2026, 6:07:58 PM                                    */
-/*    Description:  V5 project                                                */
-/*                                                                            */
-/*----------------------------------------------------------------------------*/
-
 #include "vex.h"
 
 using namespace vex;
 
-// A global instance of competition
 competition Competition;
 
-// define your global instances of motors and other devices here
-
-/*---------------------------------------------------------------------------*/
-/*                          Pre-Autonomous Functions                         */
-/*                                                                           */
-/*  You may want to perform some actions before the competition starts.      */
-/*  Do them in the following function.  You must return from this function   */
-/*  or the autonomous and usercontrol tasks will not be started.  This       */
-/*  function is only called once after the V5 has been powered on and        */
-/*  not every time that the robot is disabled.                               */
-/*---------------------------------------------------------------------------*/
-
 void pre_auton(void) {
-
-  // All activities that occur before the competition starts
-  // Example: clearing encoders, setting servo positions, ...
+  LiftGroup.spin(directionType::rev, 100, velocityUnits::pct);
+  wait(1500, msec);
+  LiftGroup.stop();
+  LiftGroup.resetPosition();
 }
 
-/*---------------------------------------------------------------------------*/
-/*                                                                           */
-/*                              Autonomous Task                              */
-/*                                                                           */
-/*  This task is used to control your robot during the autonomous phase of   */
-/*  a VEX Competition.                                                       */
-/*                                                                           */
-/*  You must modify the code to add your own robot specific commands here.   */
-/*---------------------------------------------------------------------------*/
+
+
+
+
+
+
+
 
 void autonomous(void) {
-  // ..........................................................................
-  // Insert autonomous user code here.
-  // ..........................................................................
 }
 
-/*---------------------------------------------------------------------------*/
-/*                                                                           */
-/*                              User Control Task                            */
-/*                                                                           */
-/*  This task is used to control your robot during the user control phase of */
-/*  a VEX Competition.                                                       */
-/*                                                                           */
-/*  You must modify the code to add your own robot specific commands here.   */
-/*---------------------------------------------------------------------------*/
+
+
+
+
 
 void usercontrol(void) {
-  // User control code here, inside the loop
-  while (1) {
+  class PID {
+   public:
+    double kP, kI, kD;
+    double integral;
+    double lastError;
+    double maxIntegral;
+    double maxOutput;
 
-      int forward = Controller1.Axis3.position();
-      int turn = Controller1.Axis4.position();
-        
-        
-      int leftPower = forward + turn;
-      int rightPower = forward - turn;
-        
-        // Spin the motors
-        LeftMotor.spin(vex::directionType::fwd, leftPower, percent);
-        RightMotor.spin(vex::directionType::fwd, rightPower, percent); 
-    
-    wait(20, msec); // Sleep the task for a short amount of time to
-                    // prevent wasted resources.
+    PID(double p, double i, double d)
+        : kP(p), kI(i), kD(d), integral(0.0), lastError(0.0),
+          maxIntegral(100.0), maxOutput(100.0) {}
+
+    void reset() {
+      integral = 0.0;
+      lastError = 0.0;
+    }
+
+    double update(double error) {
+      integral += error;
+      if (integral > maxIntegral) integral = maxIntegral;
+      if (integral < -maxIntegral) integral = -maxIntegral;
+
+      double derivative = error - lastError;
+      lastError = error;
+
+      double output = (error * kP) + (integral * kI) + (derivative * kD);
+      if (output > maxOutput) output = maxOutput;
+      if (output < -maxOutput) output = -maxOutput;
+      return output;
+    }
+  };
+
+  PID drivePID(0.35, 0.0, 0.05);
+
+  double kP = 0.35;
+  double kD = 0.05;
+  double liftTarget = 0.0;
+  double lastError = 0.0;
+  const double MAX_HEIGHT = 1680.0;
+  const double TIP_HEIGHT = 1120.0;
+  const double MIN_POWER_AT_TIP = 40.0;
+
+  bool clawOpen = false;
+  bool clawButtonHeld = false;
+
+  LiftGroup.resetPosition();
+  liftTarget = LiftGroup.position(rotationUnits::deg);
+
+  while (1) {
+    int forward = Controller1.Axis3.position();
+    int turn = Controller1.Axis4.position();
+
+    int leftPower = forward + turn;
+    int rightPower = forward - turn;
+
+    double leftPos = LeftMotor.position(rotationUnits::deg);
+    double rightPos = RightMotor.position(rotationUnits::deg);
+    double driveError = leftPos - rightPos;
+    double correction = drivePID.update(driveError);
+
+    leftPower -= correction;
+    rightPower += correction;
+
+    if (leftPower > 100) leftPower = 100;
+    if (leftPower < -100) leftPower = -100;
+    if (rightPower > 100) rightPower = 100;
+    if (rightPower < -100) rightPower = -100;
+
+    LeftMotor.spin(vex::directionType::fwd, leftPower, percent);
+    RightMotor.spin(vex::directionType::fwd, rightPower, percent);
+
+    if (Controller1.ButtonL1.pressing()) {
+      if (!clawButtonHeld) {
+        clawOpen = !clawOpen;
+        clawButtonHeld = true;
+        if (clawOpen) {
+          Claw.open();
+        } else {
+          Claw.close();
+        }
+      }
+    } else {
+      clawButtonHeld = false;
+    }
+
+    if (Controller1.ButtonR1.pressing()) {
+      liftTarget += 15.0;
+      if (liftTarget > MAX_HEIGHT) liftTarget = MAX_HEIGHT;
+    } else if (Controller1.ButtonR2.pressing()) {
+      liftTarget -= 15.0;
+      if (liftTarget < 10.0) liftTarget = 10.0;
+    }
+
+    double currentPos = LiftGroup.position(rotationUnits::deg);
+    double error = liftTarget - currentPos;
+    double derivative = error - lastError;
+    lastError = error;
+
+    double power = (error * kP) + (derivative * kD);
+
+    double powerLimit = 100.0;
+    if (currentPos > TIP_HEIGHT) {
+      double t = (currentPos - TIP_HEIGHT) / (MAX_HEIGHT - TIP_HEIGHT);
+      if (t > 1.0) t = 1.0;
+      powerLimit = 100.0 - (100.0 - MIN_POWER_AT_TIP) * t;
+    }
+
+    if (power > powerLimit) power = powerLimit;
+    if (power < -powerLimit) power = -powerLimit;
+
+    LiftGroup.spin(directionType::fwd, power, velocityUnits::pct);
+
+    wait(20, msec);
   }
 }
 
-//
-// Main will set up the competition functions and callbacks.
-//
+
+
+
+
+
+
+
+
 int main() {
-  // Set up callbacks for autonomous and driver control periods.
   Competition.autonomous(autonomous);
   Competition.drivercontrol(usercontrol);
 
-  // Run the pre-autonomous function.
   pre_auton();
 
-  // Prevent main from exiting with an infinite loop.
   while (true) {
     wait(100, msec);
   }
