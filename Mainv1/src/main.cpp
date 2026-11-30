@@ -19,6 +19,16 @@ const double TIP_PITCH_LIMIT     = 15.0;
 const double TIP_ROLL_LIMIT      = 15.0;
 
 // ──────────────────────────────────────────────
+// Pre-Auton (lift calibration)
+// ──────────────────────────────────────────────
+void pre_auton(void) {
+  LiftGroup.spin(directionType::rev, 100, velocityUnits::pct);
+  wait(500, msec);
+  LiftGroup.stop();
+  LiftGroup.resetPosition();
+}
+
+// ──────────────────────────────────────────────
 // PID Controller (reusable)
 // ──────────────────────────────────────────────
 class PID {
@@ -212,16 +222,6 @@ int main() {
   Competition.drivercontrol(usercontrol);
   pre_auton();
   while (true) wait(100, msec);
-}
-
-// ──────────────────────────────────────────────
-// Pre-Auton
-// ──────────────────────────────────────────────
-void pre_auton(void) {
-  LiftGroup.spin(directionType::rev, 100, velocityUnits::pct);
-  wait(500, msec);
-  LiftGroup.stop();
-  LiftGroup.resetPosition();
 }
 
 // Helper
