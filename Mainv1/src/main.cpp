@@ -8,7 +8,7 @@ competition Competition;
 // Robot Physical Constants
 // ──────────────────────────────────────────────
 const double WHEEL_DIAMETER_CM   = 3.25 * 2.54;
-const double WHEEL_CIRCUMFERENCE = WHEEL_DIAMETER_CM * 3.14159;
+const double WHEEL_CIRCUMFERENCE = WHEEL_DIAMETER_CM * 3.14159265358979323846;
 const double GEAR_RATIO          = 60.0 / 36.0;
 
 const double LIFT_MAX_HEIGHT     = 1680.0;
@@ -231,9 +231,10 @@ void usercontrol(void) {
 // Main
 // ──────────────────────────────────────────────
 int main() {
+  pre_auton();
   Competition.autonomous(autonomous);
   Competition.drivercontrol(usercontrol);
-  pre_auton();
+
   while (true) wait(100, msec);
 }
 
