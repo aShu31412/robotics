@@ -75,7 +75,8 @@ void autonomous(void) {
     double targetRotations = (distance_cm / WHEEL_CIRCUMFERENCE) * GEAR_RATIO;
     double targetDriveDeg  = targetRotations * 360.0;
 
-    RotationSensor.resetPosition();
+    LeftMotor.setPosition(0, rotationUnits::deg);
+    RightMotor.setPosition(0, rotationUnits::deg);
     InertialSensor.resetRotation();
     wait(200, msec);
 
@@ -83,7 +84,9 @@ void autonomous(void) {
     bool turnDone  = (fabs(turn_angle_deg) < 1.0);
 
     while (!(driveDone && turnDone)) {
-      double currentDriveDeg = RotationSensor.position(rotationUnits::deg);
+      double leftPos  = LeftMotor.position(rotationUnits::deg);
+      double rightPos = RightMotor.position(rotationUnits::deg);
+      double currentDriveDeg = (leftPos + rightPos) / 2.0;  // average of both sides
       double currentTurnDeg  = InertialSensor.rotation(rotationUnits::deg);
 
       double driveError = targetDriveDeg - currentDriveDeg;
