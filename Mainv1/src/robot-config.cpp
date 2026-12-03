@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "robot-config.h"
 
 using namespace vex;
 using signature = vision::signature;
@@ -16,14 +17,14 @@ motor RightMotorMotorA = motor(PORT3, ratio18_1, true);
 motor RightMotorMotorB = motor(PORT4, ratio18_1, true);
 motor_group RightMotor = motor_group(RightMotorMotorA, RightMotorMotorB);
 
-motor liftMotorLeft = motor(PORT1, ratio36_1, false);
-motor liftMotorRight = motor(PORT2, ratio36_1, true);
+motor liftMotorLeft = motor(PORT10, ratio36_1, false);
+motor liftMotorRight = motor(PORT1, ratio36_1, true);
 motor_group LiftGroup = motor_group(liftMotorLeft, liftMotorRight);
 
 pneumatics Claw = pneumatics(Brain.ThreeWirePort.A);
 
-inertial InertialSensor(PORT10);
-rotation RotationSensor(PORT5);
+inertial InertialSensor = inertial(PORT2,right);
+
 
 bool RemoteControlCodeEnabled = true;
 
