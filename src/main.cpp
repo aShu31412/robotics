@@ -14,13 +14,13 @@ const double GEAR_RATIO          = 60.0 / 36.0;
 const double LIFT_MAX_HEIGHT     = 500.0;
 const double LIFT_TIP_HEIGHT     = 112.0;
 const double LIFT_MIN_POWER_TIP  = 4.0;
-const double LIFT_DEG_PER_CM     = 10.0;
+const double LIFT_DEG_PER_INCH   = 10.0;  // degrees of motor rotation per inch of lift travel
 
 const double TIP_PITCH_LIMIT     = 10.0;
 const double TIP_ROLL_LIMIT      = 10.0;
 
 int errorLift = 5;
-double matchloadcm = -8.6;
+double matchloadinch = -3.4;
 double Liftheight = 0.0;
 bool matchLoadActive = false;
 bool matchLoadHeld = false;
@@ -45,18 +45,18 @@ int liftTrackingTask() {
   return 0;
 }
 
-// Returns the latest tracked lift position in cm
+// Returns the latest tracked lift position in inches
 double LiftTracking() {
   liftMutex.lock();
-  double latestHeightCm = Liftheight / LIFT_DEG_PER_CM;
+  double latestHeightInch = Liftheight / LIFT_DEG_PER_INCH;
   liftMutex.unlock();
-  return latestHeightCm;
+  return latestHeightInch;
 }
 
-// Moves the lift toward matchloadcm within errorLift tolerance
+// Moves the lift toward matchloadinch within errorLift tolerance
 void LiftMatchLoad() {
   double currentHeight = LiftTracking();
-  double diff = matchloadcm - currentHeight;
+  double diff = matchloadinch - currentHeight;
 
   if (std::abs(diff) > errorLift) {
     if (diff > 0) {
@@ -177,8 +177,8 @@ void turnToAngle(double maxVoltage, double turn_angle_deg) {
   RightMotor.stop();
 }
 
-void liftTo(double targetCm, double maxVoltage = 12.0) {
-  double targetDeg = targetCm * LIFT_DEG_PER_CM;
+void liftTo(double targetInch, double maxVoltage = 12.0) {
+  double targetDeg = targetInch * LIFT_DEG_PER_INCH;
   PID liftPID(0.35, 0.0, 0.05, maxVoltage);
   LiftGroup.resetPosition();
   liftPID.reset();
@@ -198,7 +198,7 @@ void liftTo(double targetCm, double maxVoltage = 12.0) {
       heightLimit = maxVoltage - (maxVoltage - LIFT_MIN_POWER_TIP) * t;
     }
 
-    double currentDeg = currentPos * LIFT_DEG_PER_CM;
+    double currentDeg = currentPos * LIFT_DEG_PER_INCH;
     double error = targetDeg - currentDeg;
     double power = liftPID.update(error);
     power = clamp(power, -heightLimit * tipFactor, heightLimit * tipFactor);
@@ -234,7 +234,7 @@ void autonomous(void) {
   // Auton sequence
   driveStraight(10, -20);
   turnToAngle(10, 90);
-  liftTo(100.0);
+  liftTo(39.4);
   clawSet(true);
 
 
