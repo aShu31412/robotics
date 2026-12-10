@@ -176,49 +176,48 @@ void turnToAngle(double maxVoltage, double turn_angle_deg) {
   RightMotor.stop();
 }
 
-void autonomous(void) {
-  // Lift lambda
-  auto lift = [](double targetDeg, double maxVoltage = 12.0) {
-    PID liftPID(0.35, 0.0, 0.05, maxVoltage);
-    LiftGroup.resetPosition();
-    liftPID.reset();
+void liftTo(double targetDeg, double maxVoltage = 12.0) {
+  PID liftPID(0.35, 0.0, 0.05, maxVoltage);
+  LiftGroup.resetPosition();
+  liftPID.reset();
 
-    while (true) {
-      double currentPos = LiftTracking();
-      double pitch      = InertialSensor.pitch(rotationUnits::deg);
-      double roll       = InertialSensor.roll(rotationUnits::deg);
+  while (true) {
+    double currentPos = LiftTracking();
+    double pitch      = InertialSensor.pitch(rotationUnits::deg);
+    double roll       = InertialSensor.roll(rotationUnits::deg);
 
-      bool tipping = (fabs(pitch) > TIP_PITCH_LIMIT) || (fabs(roll) > TIP_ROLL_LIMIT);
-      double tipFactor = tipping ? 0.3 : 1.0;
+    bool tipping = (fabs(pitch) > TIP_PITCH_LIMIT) || (fabs(roll) > TIP_ROLL_LIMIT);
+    double tipFactor = tipping ? 0.3 : 1.0;
 
-      double heightLimit = maxVoltage;
-      if (currentPos > LIFT_TIP_HEIGHT) {
-        double t = (currentPos - LIFT_TIP_HEIGHT) / (LIFT_MAX_HEIGHT - LIFT_TIP_HEIGHT);
-        t = clamp(t, 0.0, 1.0);
-        heightLimit = maxVoltage - (maxVoltage - LIFT_MIN_POWER_TIP) * t;
-      }
-
-      double error = targetDeg - currentPos;
-      double power = liftPID.update(error);
-      power = clamp(power, -heightLimit * tipFactor, heightLimit * tipFactor);
-
-      LiftGroup.spin(directionType::fwd, power, voltageUnits::volt);
-
-      if (fabs(error) < 10.0) break;
-      wait(20, msec);
+    double heightLimit = maxVoltage;
+    if (currentPos > LIFT_TIP_HEIGHT) {
+      double t = (currentPos - LIFT_TIP_HEIGHT) / (LIFT_MAX_HEIGHT - LIFT_TIP_HEIGHT);
+      t = clamp(t, 0.0, 1.0);
+      heightLimit = maxVoltage - (maxVoltage - LIFT_MIN_POWER_TIP) * t;
     }
-    LiftGroup.stop();
-  };
 
-  auto claw = [](bool open) {
-    open ? Claw.open() : Claw.close();
-  };
+    double error = targetDeg - currentPos;
+    double power = liftPID.update(error);
+    power = clamp(power, -heightLimit * tipFactor, heightLimit * tipFactor);
 
+    LiftGroup.spin(directionType::fwd, power, voltageUnits::volt);
+
+    if (fabs(error) < 10.0) break;
+    wait(20, msec);
+  }
+  LiftGroup.stop();
+}
+
+void clawSet(bool open) {
+  open ? Claw.open() : Claw.close();
+}
+
+void autonomous(void) {
   // Auton sequence
   driveStraight(10, 20);
   turnToAngle(10, 90);
-  lift(1000);
-  claw(true);
+  liftTo(1000);
+  clawSet(true);
 }
 
 void usercontrol(void) {
