@@ -7,8 +7,8 @@ using namespace vex;
 
 competition Competition;
 
-const double WHEEL_DIAMETER_CM   = 3.25 * 2.54;
-const double WHEEL_CIRCUMFERENCE = WHEEL_DIAMETER_CM * 3.14159265358979323846;
+const double WHEEL_DIAMETER_IN   = 3.25;
+const double WHEEL_CIRCUMFERENCE = WHEEL_DIAMETER_IN * 3.14159265358979323846;
 const double GEAR_RATIO          = 60.0 / 36.0;
 
 const double LIFT_MAX_HEIGHT     = 5000.0;
@@ -45,18 +45,17 @@ int liftTrackingTask() {
 }
 
 // Returns the latest tracked lift position in degrees
-int LiftTracking() {
+double LiftTracking() {
   liftMutex.lock();
   double latestHeight = Liftheight;
   liftMutex.unlock();
-
-  return static_cast<int>(std::round(latestHeight));
+  return latestHeight;
 }
 
 // Moves the lift toward matchloaddeg within errorLift tolerance
 void LiftMatchLoad() {
-  int currentHeight = LiftTracking();
-  int diff = matchloaddeg - currentHeight;
+  double currentHeight = LiftTracking();
+  double diff = matchloaddeg - currentHeight;
 
   if (std::abs(diff) > errorLift) {
     if (diff > 0) {
@@ -69,9 +68,11 @@ void LiftMatchLoad() {
   }
 }
 
+// Brief lift toggle macro
 void LiftToggle(){
   LiftGroup.spin(directionType::rev, 11.0, voltageUnits::volt);
   wait(700, msec);
+  LiftGroup.stop(brakeType::hold);
 }
 
 void pre_auton(void) {
@@ -108,16 +109,11 @@ public:
     double output = error * kP + integral * kI + derivative * kD;
     return clamp(output, -maxOutput, maxOutput);
   }
-
-private:
-  double clamp(double value, double lo, double hi) {
-    return value < lo ? lo : (value > hi ? hi : value);
-  }
 };
 
-void driveStraight(double maxVoltage, double distance_cm) {
+void driveStraight(double maxVoltage, double distance_in) {
   PID drivePID(0.35, 0.0, 0.05, maxVoltage);
-  double targetRotations = (distance_cm / WHEEL_CIRCUMFERENCE) * GEAR_RATIO;
+  double targetRotations = (distance_in / WHEEL_CIRCUMFERENCE) * GEAR_RATIO;
   double targetDriveDeg  = targetRotations * 360.0;
 
   LeftMotor.setPosition(0, rotationUnits::deg);
@@ -138,7 +134,7 @@ void driveStraight(double maxVoltage, double distance_cm) {
       break;
     }
 
-    LeftMotor.spin (directionType::fwd, driveOut, voltageUnits::volt);
+    LeftMotor.spin(directionType::fwd, driveOut, voltageUnits::volt);
     RightMotor.spin(directionType::fwd, driveOut, voltageUnits::volt);
     wait(20, msec);
   }
@@ -148,7 +144,7 @@ void driveStraight(double maxVoltage, double distance_cm) {
     double out = err * 0.4;
     if (out > 4.0) out = 4.0;
     if (out < -4.0) out = -4.0;
-    LeftMotor.spin (directionType::fwd, -out, voltageUnits::volt);
+    LeftMotor.spin(directionType::fwd, -out, voltageUnits::volt);
     RightMotor.spin(directionType::fwd, out, voltageUnits::volt);
     wait(20, msec);
   }
@@ -156,53 +152,31 @@ void driveStraight(double maxVoltage, double distance_cm) {
   RightMotor.stop();
 }
 
-void autonomous(void) {
-  // Drive lambda
-  auto drive = [](double maxVoltage, double distance_cm, double turn_angle_deg) {
-    PID drivePID(0.35, 0.0, 0.05, maxVoltage);
-    PID turnPID(0.8, 0.0, 0.15, maxVoltage);
+void turnToAngle(double maxVoltage, double turn_angle_deg) {
+  PID turnPID(0.8, 0.0, 0.15, maxVoltage);
+  InertialSensor.resetRotation();
+  wait(200, msec);
 
-    double targetRotations = (distance_cm / WHEEL_CIRCUMFERENCE) * GEAR_RATIO;
-    double targetDriveDeg  = targetRotations * 360.0;
+  while (true) {
+    double currentTurnDeg = InertialSensor.rotation(rotationUnits::deg);
+    double turnError = turn_angle_deg - currentTurnDeg;
+    double turnOut = turnPID.update(turnError);
 
-    LeftMotor.setPosition(0, rotationUnits::deg);
-    RightMotor.setPosition(0, rotationUnits::deg);
-    InertialSensor.resetRotation();
-    wait(200, msec);
-
-    bool driveDone = (fabs(distance_cm) < 1.0);
-    bool turnDone  = (fabs(turn_angle_deg) < 1.0);
-
-    while (!(driveDone && turnDone)) {
-      double leftPos  = LeftMotor.position(rotationUnits::deg);
-      double rightPos = RightMotor.position(rotationUnits::deg);
-      double currentDriveDeg = (leftPos + rightPos) / 2.0;
-      double currentTurnDeg  = InertialSensor.rotation(rotationUnits::deg);
-
-      double driveError = targetDriveDeg - currentDriveDeg;
-      double turnError  = turn_angle_deg - currentTurnDeg;
-
-      double driveOut = drivePID.update(driveError);
-      double turnOut  = turnPID.update(turnError);
-
-      if (fabs(driveError) < 15.0) driveDone = true;
-      if (fabs(turnError)  < 2.0)  turnDone  = true;
-
-      if (driveDone) driveOut = 0;
-      if (turnDone)  turnOut  = 0;
-
-      double left  = driveOut + turnOut;
-      double right = driveOut - turnOut;
-
-      LeftMotor.spin (directionType::fwd, left,  voltageUnits::volt);
-      RightMotor.spin(directionType::fwd, right, voltageUnits::volt);
-
-      wait(20, msec);
+    if (fabs(turnError) < 2.0) {
+      LeftMotor.stop();
+      RightMotor.stop();
+      break;
     }
-    LeftMotor.stop();
-    RightMotor.stop();
-  };
 
+    LeftMotor.spin(directionType::fwd, turnOut, voltageUnits::volt);
+    RightMotor.spin(directionType::fwd, -turnOut, voltageUnits::volt);
+    wait(20, msec);
+  }
+  LeftMotor.stop();
+  RightMotor.stop();
+}
+
+void autonomous(void) {
   // Lift lambda
   auto lift = [](double targetDeg, double maxVoltage = 12.0) {
     PID liftPID(0.35, 0.0, 0.05, maxVoltage);
@@ -210,7 +184,7 @@ void autonomous(void) {
     liftPID.reset();
 
     while (true) {
-      double currentPos = static_cast<double>(LiftTracking());
+      double currentPos = LiftTracking();
       double pitch      = InertialSensor.pitch(rotationUnits::deg);
       double roll       = InertialSensor.roll(rotationUnits::deg);
 
@@ -242,12 +216,11 @@ void autonomous(void) {
 
   // Auton sequence
   driveStraight(10, 20);
+  turnToAngle(10, 90);
   lift(1000);
   claw(true);
-
 }
 
-// Driver
 void usercontrol(void) {
   bool clawOpen = false;
   bool clawHeld = false;
@@ -281,7 +254,6 @@ void usercontrol(void) {
       clawHeld = false;
     }
 
-  
     Controller1.ButtonR2.pressed([]() {
       LiftToggle();
     });
@@ -296,14 +268,11 @@ void usercontrol(void) {
       matchLoadHeld = false;
     }
 
-
-
-
     // Manual lift overrides match-load auto-positioning
     if (Controller1.ButtonL1.pressing() || Controller1.ButtonR1.pressing()) {
       matchLoadActive = false;
 
-      double currentPos = static_cast<double>(LiftTracking());
+      double currentPos = LiftTracking();
       double pitch      = InertialSensor.pitch(rotationUnits::deg);
       double roll       = InertialSensor.roll(rotationUnits::deg);
       bool tipping      = (fabs(pitch) > TIP_PITCH_LIMIT) || (fabs(roll) > TIP_ROLL_LIMIT);
@@ -319,10 +288,10 @@ void usercontrol(void) {
         }
         if (tipping) limit = fmin(limit, 3.0);
         liftVolt = limit;
-        LiftGroup.spin(directionType::rev, liftVolt * std::abs(liftVolt) * 0.04, voltageUnits::volt);
+        LiftGroup.spin(directionType::rev, liftVolt, voltageUnits::volt);
       } else if (Controller1.ButtonR1.pressing()) {
         liftVolt = tipping ? 3.0 : 6.0;
-        LiftGroup.spin(directionType::fwd, liftVolt +1 , voltageUnits::volt);
+        LiftGroup.spin(directionType::fwd, liftVolt, voltageUnits::volt);
       }
     } else if (matchLoadActive) {
       LiftMatchLoad();
