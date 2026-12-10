@@ -11,15 +11,16 @@ const double WHEEL_DIAMETER_IN   = 3.25;
 const double WHEEL_CIRCUMFERENCE = WHEEL_DIAMETER_IN * 3.14159265358979323846;
 const double GEAR_RATIO          = 60.0 / 36.0;
 
-const double LIFT_MAX_HEIGHT     = 5000.0;
-const double LIFT_TIP_HEIGHT     = 1120.0;
+const double LIFT_MAX_HEIGHT     = 500.0;
+const double LIFT_TIP_HEIGHT     = 112.0;
 const double LIFT_MIN_POWER_TIP  = 4.0;
+const double LIFT_DEG_PER_CM     = 10.0;
 
 const double TIP_PITCH_LIMIT     = 10.0;
 const double TIP_ROLL_LIMIT      = 10.0;
 
 int errorLift = 5;
-int matchloaddeg = -86;
+double matchloadcm = -8.6;
 double Liftheight = 0.0;
 bool matchLoadActive = false;
 bool matchLoadHeld = false;
@@ -44,18 +45,18 @@ int liftTrackingTask() {
   return 0;
 }
 
-// Returns the latest tracked lift position in degrees
+// Returns the latest tracked lift position in cm
 double LiftTracking() {
   liftMutex.lock();
-  double latestHeight = Liftheight;
+  double latestHeightCm = Liftheight / LIFT_DEG_PER_CM;
   liftMutex.unlock();
-  return latestHeight;
+  return latestHeightCm;
 }
 
-// Moves the lift toward matchloaddeg within errorLift tolerance
+// Moves the lift toward matchloadcm within errorLift tolerance
 void LiftMatchLoad() {
   double currentHeight = LiftTracking();
-  double diff = matchloaddeg - currentHeight;
+  double diff = matchloadcm - currentHeight;
 
   if (std::abs(diff) > errorLift) {
     if (diff > 0) {
@@ -128,7 +129,7 @@ void driveStraight(double maxVoltage, double distance_in) {
     double driveError = targetDriveDeg - currentDriveDeg;
     double driveOut = drivePID.update(driveError);
 
-    if (fabs(driveError) < 15.0) {
+    if (fabs(driveError) < 10.0) {
       LeftMotor.stop();
       RightMotor.stop();
       break;
@@ -176,7 +177,8 @@ void turnToAngle(double maxVoltage, double turn_angle_deg) {
   RightMotor.stop();
 }
 
-void liftTo(double targetDeg, double maxVoltage = 12.0) {
+void liftTo(double targetCm, double maxVoltage = 12.0) {
+  double targetDeg = targetCm * LIFT_DEG_PER_CM;
   PID liftPID(0.35, 0.0, 0.05, maxVoltage);
   LiftGroup.resetPosition();
   liftPID.reset();
@@ -196,7 +198,8 @@ void liftTo(double targetDeg, double maxVoltage = 12.0) {
       heightLimit = maxVoltage - (maxVoltage - LIFT_MIN_POWER_TIP) * t;
     }
 
-    double error = targetDeg - currentPos;
+    double currentDeg = currentPos * LIFT_DEG_PER_CM;
+    double error = targetDeg - currentDeg;
     double power = liftPID.update(error);
     power = clamp(power, -heightLimit * tipFactor, heightLimit * tipFactor);
 
@@ -212,13 +215,56 @@ void clawSet(bool open) {
   open ? Claw.open() : Claw.close();
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 void autonomous(void) {
   // Auton sequence
-  driveStraight(10, 20);
+  driveStraight(10, -20);
   turnToAngle(10, 90);
-  liftTo(1000);
+  liftTo(100.0);
   clawSet(true);
+
+
+
+
+
+
+
+
+
+
+
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 void usercontrol(void) {
   bool clawOpen = false;
