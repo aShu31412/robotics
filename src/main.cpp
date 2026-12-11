@@ -19,7 +19,7 @@ const double LIFT_DEG_PER_INCH   = 10.0;  // degrees of motor rotation per inch 
 const double TIP_PITCH_LIMIT     = 10.0;
 const double TIP_ROLL_LIMIT      = 10.0;
 
-int errorLift = 8;
+int errorLift = 5;
 double matchloadinch = -3.4;
 double Liftheight = 0.0;
 bool matchLoadActive = false;
@@ -179,7 +179,7 @@ void turnToAngle(double maxVoltage, double turn_angle_deg) {
 
 void liftTo(double targetInch, double maxVoltage = 12.0) {
   double targetDeg = targetInch * LIFT_DEG_PER_INCH;
-  PID liftPID(0.25, 0.0, 0.05, maxVoltage);
+  PID liftPID(0.35, 0.0, 0.05, maxVoltage);
   LiftGroup.resetPosition();
   liftPID.reset();
 
@@ -205,11 +205,10 @@ void liftTo(double targetInch, double maxVoltage = 12.0) {
 
     LiftGroup.spin(directionType::fwd, power, voltageUnits::volt);
 
-    if (fabs(error) < 15.0) break;
+    if (fabs(error) < 10.0) break;
     wait(20, msec);
   }
   LiftGroup.stop();
-  wait(100, msec);
 }
 
 void clawSet(bool open) {
@@ -234,7 +233,7 @@ void clawSet(bool open) {
 void autonomous(void) {
   // Auton sequence
   driveStraight(10, -20);
-  liftTo(60);
+  liftTo(100);
 
 
 
