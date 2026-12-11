@@ -140,7 +140,9 @@ void driveStraight(double maxVoltage, double distance_in) {
     wait(20, msec);
   }
 
-  while (fabs(InertialSensor.rotation(rotationUnits::deg)) > 2.0) {
+  // Heading correction with timeout
+  int correctionTicks = 0;
+  while (fabs(InertialSensor.rotation(rotationUnits::deg)) > 2.0 && correctionTicks < 100) {
     double err = InertialSensor.rotation(rotationUnits::deg);
     double out = err * 0.4;
     if (out > 4.0) out = 4.0;
@@ -148,6 +150,7 @@ void driveStraight(double maxVoltage, double distance_in) {
     LeftMotor.spin(directionType::fwd, -out, voltageUnits::volt);
     RightMotor.spin(directionType::fwd, out, voltageUnits::volt);
     wait(20, msec);
+    correctionTicks++;
   }
   LeftMotor.stop();
   RightMotor.stop();
@@ -232,8 +235,8 @@ void clawSet(bool open) {
 
 void autonomous(void) {
   // Auton sequence
-  driveStraight(10, -20);
-  liftTo(100);
+  //driveStraight(10, -20);
+  liftTo(1000);
 
 
 
@@ -319,7 +322,7 @@ void usercontrol(void) {
       double pitch      = InertialSensor.pitch(rotationUnits::deg);
       double roll       = InertialSensor.roll(rotationUnits::deg);
       bool tipping      = (fabs(pitch) > TIP_PITCH_LIMIT) || (fabs(roll) > TIP_ROLL_LIMIT);
-
+                                                                           
       double liftVolt = 0.0;
       const double MAX_LIFT_VOLT = 12.0;
 
