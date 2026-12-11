@@ -179,7 +179,7 @@ void turnToAngle(double maxVoltage, double turn_angle_deg) {
 
 void liftTo(double targetInch, double maxVoltage = 12.0) {
   double targetDeg = targetInch * LIFT_DEG_PER_INCH;
-  PID liftPID(0.35, 0.0, 0.05, maxVoltage);
+  PID liftPID(0.50, 0.0, 0.05, maxVoltage);
   LiftGroup.resetPosition();
   liftPID.reset();
 
@@ -333,7 +333,7 @@ void usercontrol(void) {
         liftVolt = limit;
         LiftGroup.spin(directionType::rev, liftVolt, voltageUnits::volt);
       } else if (Controller1.ButtonR1.pressing()) {
-        liftVolt = tipping ? 3.0 : 6.0;
+        liftVolt = tipping ? 4.0 : 9.0;
         LiftGroup.spin(directionType::fwd, liftVolt, voltageUnits::volt);
       }
     } else if (matchLoadActive) {
