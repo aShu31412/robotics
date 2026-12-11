@@ -233,10 +233,50 @@ void clawSet(bool open) {
 
 
 
+// --- Async helpers ---
+// Usage: thread t = asyncDriveStraight(10, -20);  // runs in background
+//        thread u = asyncLiftTo(25.0);              // runs in background
+// Then call t.join() / u.join() to wait for completion.
+
+struct DriveStraightArgs { double maxVoltage; double distance_in; };
+int driveStraightTask(void* arg) {
+  DriveStraightArgs* a = (DriveStraightArgs*)arg;
+  driveStraight(a->maxVoltage, a->distance_in);
+  return 0;
+}
+thread asyncDriveStraight(double maxVoltage, double distance_in) {
+  DriveStraightArgs* a = new DriveStraightArgs{maxVoltage, distance_in};
+  return thread(driveStraightTask, (void*)a);
+}
+
+struct TurnArgs { double maxVoltage; double angle_deg; };
+int turnTask(void* arg) {
+  TurnArgs* a = (TurnArgs*)arg;
+  turnToAngle(a->maxVoltage, a->angle_deg);
+  return 0;
+}
+thread asyncTurn(double maxVoltage, double angle_deg) {
+  TurnArgs* a = new TurnArgs{maxVoltage, angle_deg};
+  return thread(turnTask, (void*)a);
+}
+
+struct LiftArgs { double targetInch; double maxVoltage; };
+int liftTask(void* arg) {
+  LiftArgs* a = (LiftArgs*)arg;
+  liftTo(a->targetInch, a->maxVoltage);
+  return 0;
+}
+thread asyncLift(double targetInch, double maxVoltage = 12.0) {
+  LiftArgs* a = new LiftArgs{targetInch, maxVoltage};
+  return thread(liftTask, (void*)a);
+}
+
 void autonomous(void) {
   // Auton sequence
-  //driveStraight(10, -20);
-  liftTo(1000);
+  thread driveThread = asyncDriveStraight(10, -20);
+  liftTo(39.4);
+  driveThread.join();
+  clawSet(true);
 
 
 
