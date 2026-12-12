@@ -218,21 +218,6 @@ void clawSet(bool open) {
   open ? Claw.open() : Claw.close();
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // --- Async helpers ---
 // Usage: thread t = asyncDriveStraight(10, -20);  // runs in background
 //        thread u = asyncLiftTo(25.0);              // runs in background
@@ -282,45 +267,22 @@ thread asyncClaw(bool open) {
   return thread(clawTask, (void*)a);
 }
 
-
-
-
-
 void autonomous(void) {
   // Auton sequence
-  thread driveThread = asyncDriveStraight(10, -2);
-  liftTo(9);
-  driveThread.join(); 
+  driveStraight(12, -3);
+  liftTo(15, 12);
+  driveStraight(12, 0.5);
+  liftTo(-15, 12);
+  driveStraight(12, -3);
+  liftTo(15, 12);
   
 
+  
 
-
-
-
-
-
-
-
-
-
+  LeftMotor.stop();
+  RightMotor.stop();
+  LiftGroup.stop();
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 void usercontrol(void) {
   bool clawOpen = false;
