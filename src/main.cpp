@@ -112,10 +112,9 @@ public:
   }
 };
 
-void driveStraight(double maxVoltage, double distance_in) {
+void driveStraight(double maxVoltage, double distance_deg) {
   PID drivePID(0.35, 0.0, 0.05, maxVoltage);
-  double targetRotations = (distance_in / WHEEL_CIRCUMFERENCE) * GEAR_RATIO;
-  double targetDriveDeg  = targetRotations * 360.0;
+  double targetDriveDeg = distance_deg;
 
   LeftMotor.setPosition(0, rotationUnits::deg);
   RightMotor.setPosition(0, rotationUnits::deg);
@@ -270,13 +269,14 @@ thread asyncClaw(bool open) {
 
 void autonomous(void) {
   // Auton sequence
-  driveStraight(12, -3);
+  liftTo(10, 12);
+  driveStraight(12, -2);
   
-  liftTo(15, 12);
-  driveStraight(12, 0.5);
+  liftTo(9, 12);
+  driveStraight(12, 3);
   liftTo(-15, 12);
-  driveStraight(12, -3);
-  liftTo(15, 12);
+  driveStraight(12, -12);
+  liftTo(17, 12);
   LeftMotor.stop();
   RightMotor.stop();
   LiftGroup.stop();
