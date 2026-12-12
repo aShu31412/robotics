@@ -271,12 +271,27 @@ thread asyncLift(double targetInch, double maxVoltage = 12.0) {
   return thread(liftTask, (void*)a);
 }
 
+struct ClawArgs { bool open; };
+int clawTask(void* arg) {
+  ClawArgs* a = (ClawArgs*)arg;
+  clawSet(a->open);
+  return 0;
+}
+thread asyncClaw(bool open) {
+  ClawArgs* a = new ClawArgs{open};
+  return thread(clawTask, (void*)a);
+}
+
+
+
+
+
 void autonomous(void) {
   // Auton sequence
-  thread driveThread = asyncDriveStraight(10, -20);
-  liftTo(39.4);
-  driveThread.join();
-  clawSet(true);
+  thread driveThread = asyncDriveStraight(10, -2);
+  liftTo(9);
+  driveThread.join(); 
+  
 
 
 
