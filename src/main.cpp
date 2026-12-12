@@ -222,13 +222,13 @@ void clawSet(bool open) {
 //        thread u = asyncLiftTo(25.0);              // runs in background
 // Then call t.join() / u.join() to wait for completion.
 
-struct DriveStraightArgs { double maxVoltage; double distance_deg; };
+struct DriveStraightArgs { double maxVoltage; double distance_in; };
 int driveStraightTask(void* arg) {
   DriveStraightArgs* a = (DriveStraightArgs*)arg;
-  driveStraight(a->maxVoltage, a->distance_deg);
+  driveStraight(a->maxVoltage, a->distance_in);
   return 0;
 }
-thread asyncDriveStraight(double maxVoltage, double distance_deg) {
+thread asyncDriveStraight(double maxVoltage, double distance_in) {
   DriveStraightArgs* a = new DriveStraightArgs{maxVoltage, distance_in};
   return thread(driveStraightTask, (void*)a);
 }
@@ -269,12 +269,13 @@ thread asyncClaw(bool open) {
 
 void autonomous(void) {
   // Auton sequence
-  liftTo(8, 12);
-  driveStraight(12, -118);
-  liftTo(15, 12);
-  LeftMotor.stop();
-  RightMotor.stop();
-  LiftGroup.stop();
+liftTo(10, 12);            
+driveStraight(12, 20);
+liftTo(15, 12);
+liftTo(19, 12);           
+LeftMotor.stop();
+RightMotor.stop();
+LiftGroup.stop();
 }
 
 void usercontrol(void) {
