@@ -277,10 +277,9 @@ void autonomous(void) {
   liftTo(-15, 12);
   driveStraight(12, -3);
   liftTo(15, 12);
-  
-
-  
-
+  LeftMotor.stop();
+  RightMotor.stop();
+  LiftGroup.stop();
 }
 
 void usercontrol(void) {
