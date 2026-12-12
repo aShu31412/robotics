@@ -249,6 +249,7 @@ struct LiftArgs { double targetInch; double maxVoltage; };
 int liftTask(void* arg) {
   LiftArgs* a = (LiftArgs*)arg;
   liftTo(a->targetInch, a->maxVoltage);
+  LiftGroup.stop();
   return 0;
 }
 thread asyncLift(double targetInch, double maxVoltage = 12.0) {
@@ -270,6 +271,7 @@ thread asyncClaw(bool open) {
 void autonomous(void) {
   // Auton sequence
   driveStraight(12, -3);
+  
   liftTo(15, 12);
   driveStraight(12, 0.5);
   liftTo(-15, 12);
@@ -279,9 +281,6 @@ void autonomous(void) {
 
   
 
-  LeftMotor.stop();
-  RightMotor.stop();
-  LiftGroup.stop();
 }
 
 void usercontrol(void) {
