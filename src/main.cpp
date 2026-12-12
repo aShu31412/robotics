@@ -177,7 +177,34 @@ void turnToAngle(double maxVoltage, double turn_angle_deg) {
   }
   LeftMotor.stop();
   RightMotor.stop();
+
+
+
+
 }
+
+void driveStraightSimple(double voltage, double duration_ms) {
+  double direction = (voltage >= 0) ? 1.0 : -1.0;
+  double magnitude = fabs(voltage);
+
+  LeftMotor.spin(directionType::fwd, magnitude * direction, voltageUnits::volt);
+  RightMotor.spin(directionType::fwd, magnitude * direction, voltageUnits::volt);
+
+  wait(duration_ms, msec);
+
+  LeftMotor.stop(brakeType::brake);
+  RightMotor.stop(brakeType::brake);
+}
+
+  LeftMotor.stop(brakeType::brake);
+  RightMotor.stop(brakeType::brake);
+
+
+
+
+
+}
+
 
 void liftTo(double targetInch, double maxVoltage = 12.0) {
   double targetDeg = targetInch * LIFT_DEG_PER_INCH;
@@ -270,7 +297,8 @@ thread asyncClaw(bool open) {
 void autonomous(void) {
   // Auton sequence
 liftTo(10, 12);            
-driveStraight(12, 20);
+LeftMotor.spin(directionType::rev, 12, voltageUnits::volt);
+RightMotor.spin(directionType::rev, 12, voltageUnits::volt);
 liftTo(15, 12);
 liftTo(19, 12);           
 LeftMotor.stop();
