@@ -269,14 +269,9 @@ thread asyncClaw(bool open) {
 
 void autonomous(void) {
   // Auton sequence
-  liftTo(10, 12);
-  driveStraight(12, -2);
-  
-  liftTo(9, 12);
-  driveStraight(12, 3);
-  liftTo(-15, 12);
-  driveStraight(12, -12);
-  liftTo(17, 12);
+  liftTo(8, 12);
+  driveStraight(12, -118);
+  liftTo(15, 12);
   LeftMotor.stop();
   RightMotor.stop();
   LiftGroup.stop();
