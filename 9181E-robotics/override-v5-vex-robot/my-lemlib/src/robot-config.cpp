@@ -57,10 +57,16 @@ lemlib::ControllerSettings angular_controller(2, // proportional gain (kP)
                                               0 // maximum acceleration (slew)
 );
 
+// exponential drive curves
+lemlib::ExpoDriveCurve throttle_curve(5, 12, 1.132);
+lemlib::ExpoDriveCurve steer_curve(5, 12, 1.3);
+
 // create the chassis
 lemlib::Chassis chassis(drivetrain, // drivetrain settings
                         lateral_controller, // lateral PID settings
                         angular_controller, // angular PID settings
-                        sensors // odometry sensors
+                        sensors, // odometry sensors
+                        &throttle_curve, // throttle drive curve
+                        &steer_curve // steer drive curve
 );
 
