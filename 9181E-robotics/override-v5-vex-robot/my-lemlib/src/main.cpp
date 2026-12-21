@@ -8,22 +8,6 @@
 #include <algorithm>
 #include <cmath>
 
-/**
- * A callback function for LLEMU's center button.
- *
- * When this callback is fired, it will toggle line 2 of the LCD text between
- * "I was pressed!" and nothing.
- */
-void on_center_button() {
-	static bool pressed = false;
-	pressed = !pressed;
-	if (pressed) {
-		pros::lcd::set_text(2, "I was pressed!");
-	} else {
-		pros::lcd::clear_line(2);
-	}
-}
-
 lv_obj_t *elite_img = nullptr;
 lv_obj_t *telemetry_label = nullptr;
 
@@ -117,11 +101,9 @@ const double tip_stuff = 2.0;
 const double tip_height = 100.0;
 const double lift_max = 300.0;
 const double lift_min_power_tip = 3.0;
-
-bool clawOpen = false;
-bool clawHeld = false;
-bool eliteImageVisible = true;
-bool eliteImageHeld = false;
+const double MAX_LIFT_VOLT = 12.0;
+const double MAX_LOWER_VOLT = 6.0;
+const double TIP_LIMIT_VOLT = 2.0;
 
 bool wasTipping = false;
 
@@ -142,33 +124,28 @@ void opcontrol() {
 		chassis.arcade(vroom, turn);
 
 		// Toggle the Brain image on Button X
-		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_X)) {
-			if (!eliteImageHeld) {
-				eliteImageVisible = !eliteImageVisible;
-				if (elite_img != nullptr) {
-					if (eliteImageVisible) {
-						lv_obj_remove_flag(elite_img, LV_OBJ_FLAG_HIDDEN);
-						lv_obj_add_flag(telemetry_label, LV_OBJ_FLAG_HIDDEN);
-					} else {
-						lv_obj_add_flag(elite_img, LV_OBJ_FLAG_HIDDEN);
-						lv_obj_remove_flag(telemetry_label, LV_OBJ_FLAG_HIDDEN);
-					}
+		static bool eliteImageVisible = true;
+		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
+			eliteImageVisible = !eliteImageVisible;
+			if (elite_img != nullptr) {
+				if (eliteImageVisible) {
+					lv_obj_remove_flag(elite_img, LV_OBJ_FLAG_HIDDEN);
+					lv_obj_add_flag(telemetry_label, LV_OBJ_FLAG_HIDDEN);
+				} else {
+					lv_obj_add_flag(elite_img, LV_OBJ_FLAG_HIDDEN);
+					lv_obj_remove_flag(telemetry_label, LV_OBJ_FLAG_HIDDEN);
 				}
-				eliteImageHeld = true;
 			}
-		} else {
-			eliteImageHeld = false;
 		}
 
+
+
+
+
+
 		// Claw toggle on ButtonDown
-		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_DOWN)) {
-			if (!clawHeld) {
-				clawOpen = !clawOpen;
-				claw.set_value(clawOpen);
-				clawHeld = true;
-			}
-		} else {
-			clawHeld = false;
+		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_DOWN)) {
+			claw.toggle();
 		}
 
 
@@ -183,10 +160,6 @@ void opcontrol() {
 		               std::abs(roll) > (tip_roll_limit - tip_stuff);
 		bool tipping = extremeTip || (wasTipping && mildTip);
 		wasTipping = tipping;
-
-		const double MAX_LIFT_VOLT = 12.0;
-		const double MAX_LOWER_VOLT = 6.0;
-		const double TIP_LIMIT_VOLT = 2.0;
 
 		double liftVolt = 0.0;
 
