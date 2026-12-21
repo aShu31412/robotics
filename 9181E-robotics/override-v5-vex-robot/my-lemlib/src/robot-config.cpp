@@ -2,6 +2,7 @@
 #include "robot-config.h"
 #include "pros/adi.hpp"
 #include "lemlib/api.hpp"
+#include "api.h"
 
 
 // left motor group
@@ -10,7 +11,7 @@ pros::MotorGroup left_motor_group({-11,-5}, pros::MotorGears::green);
 pros::MotorGroup right_motor_group({12,8}, pros::MotorGears::green);
 
 pros::MotorGroup lift({1,-10}, pros::MotorGears::red);
-pros::adi::Pneumatics claw('A', false); 
+pros::adi::Pneumatics claw('A', true);
 
 // drivetrain settings
 lemlib::Drivetrain drivetrain(&left_motor_group, // left motor group
