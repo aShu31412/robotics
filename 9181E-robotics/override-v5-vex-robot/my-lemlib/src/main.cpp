@@ -3,7 +3,8 @@
 #include "robot-config.h"
 #include "pros/adi.hpp"
 #include "lemlib/api.hpp"
-
+#include "api.h"
+#include "elite_image.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -23,6 +24,9 @@ void on_center_button() {
 	}
 }
 
+lv_obj_t *elite_img = nullptr;
+lv_obj_t *telemetry_label = nullptr;
+
 /**
  * Runs initialization code. This occurs as soon as the program is started.
  *
@@ -31,19 +35,32 @@ void on_center_button() {
  */
 void initialize() {
 	pros::lcd::initialize();
-	pros::lcd::set_text(1, "9181E on toppp");
+	lv_obj_clean(lv_screen_active());
 
-	pros::lcd::register_btn1_cb(on_center_button);
+	elite_img = lv_image_create(lv_screen_active());
+	lv_image_set_src(elite_img, &elite_image);
+	lv_obj_center(elite_img);
+
+	telemetry_label = lv_label_create(lv_screen_active());
+	lv_obj_align(telemetry_label, LV_ALIGN_TOP_LEFT, 10, 10);
+	lv_obj_add_flag(telemetry_label, LV_OBJ_FLAG_HIDDEN);
 
 	chassis.calibrate();
 
-	// print position to brain screen
-	pros::Task screen_task([&]() {
+	pros::Task telemetry_task([&]() {
 		while (true) {
-			pros::lcd::print(0, "X: %f", chassis.getPose().x);
-			pros::lcd::print(1, "Y: %f", chassis.getPose().y);
-			pros::lcd::print(2, "Theta: %f", chassis.getPose().theta);
-			pros::delay(20);
+			if (telemetry_label != nullptr) {
+				lemlib::Pose pose = chassis.getPose();
+				lv_label_set_text_fmt(
+					telemetry_label,
+					"X: %.2f\nY: %.2f\nTheta: %.2f\nLift: %.2f",
+					pose.x,
+					pose.y,
+					pose.theta,
+					lift.get_position()
+				);
+			}
+			pros::delay(100);
 		}
 	});
 }
@@ -80,6 +97,9 @@ void competition_initialize() {}
 void autonomous() {
 
 chassis.setPose({0, 0, 0});
+claw.set_value(true);
+
+
 
 
 
@@ -90,16 +110,18 @@ chassis.setPose({0, 0, 0});
 namespace {
 pros::Controller master(pros::E_CONTROLLER_MASTER);
 
-const double TIP_PITCH_LIMIT = 12.0;
-const double TIP_ROLL_LIMIT = 12.0;
+const double tip_pitch_limit = 12.0;
+const double tip_roll_limit = 12.0;
 const double tip_stuff = 2.0;
 
-const double LIFT_TIP_HEIGHT = 100.0;
-const double LIFT_MAX_HEIGHT = 300.0;
-const double LIFT_MIN_POWER_TIP = 3.0;
+const double tip_height = 100.0;
+const double lift_max = 300.0;
+const double lift_min_power_tip = 3.0;
 
 bool clawOpen = false;
 bool clawHeld = false;
+bool eliteImageVisible = true;
+bool eliteImageHeld = false;
 
 bool wasTipping = false;
 
@@ -119,6 +141,25 @@ void opcontrol() {
 		int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
 		chassis.arcade(vroom, turn);
 
+		// Toggle the Brain image on Button X
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_X)) {
+			if (!eliteImageHeld) {
+				eliteImageVisible = !eliteImageVisible;
+				if (elite_img != nullptr) {
+					if (eliteImageVisible) {
+						lv_obj_remove_flag(elite_img, LV_OBJ_FLAG_HIDDEN);
+						lv_obj_add_flag(telemetry_label, LV_OBJ_FLAG_HIDDEN);
+					} else {
+						lv_obj_add_flag(elite_img, LV_OBJ_FLAG_HIDDEN);
+						lv_obj_remove_flag(telemetry_label, LV_OBJ_FLAG_HIDDEN);
+					}
+				}
+				eliteImageHeld = true;
+			}
+		} else {
+			eliteImageHeld = false;
+		}
+
 		// Claw toggle on ButtonDown
 		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_DOWN)) {
 			if (!clawHeld) {
@@ -137,23 +178,24 @@ void opcontrol() {
 		double roll = imu.get_roll();
 
 		// Anti-tip with hysteresis to prevent chattering at the threshold
-		bool extremeTip = std::abs(pitch) > TIP_PITCH_LIMIT || std::abs(roll) > TIP_ROLL_LIMIT;
-		bool mildTip = std::abs(pitch) > (TIP_PITCH_LIMIT - tip_stuff) ||
-		               std::abs(roll) > (TIP_ROLL_LIMIT - tip_stuff);
+		bool extremeTip = std::abs(pitch) > tip_pitch_limit || std::abs(roll) > tip_roll_limit;
+		bool mildTip = std::abs(pitch) > (tip_pitch_limit - tip_stuff) ||
+		               std::abs(roll) > (tip_roll_limit - tip_stuff);
 		bool tipping = extremeTip || (wasTipping && mildTip);
 		wasTipping = tipping;
 
 		const double MAX_LIFT_VOLT = 12.0;
+		const double MAX_LOWER_VOLT = 6.0;
 		const double TIP_LIMIT_VOLT = 2.0;
 
 		double liftVolt = 0.0;
 
 		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L1)) {
 			// Lower lift - reduce power as height increases, then boom when tipping
-			double limit = MAX_LIFT_VOLT;
-			if (currentPos > LIFT_TIP_HEIGHT) {
-				double t = std::clamp((currentPos - LIFT_TIP_HEIGHT) / (LIFT_MAX_HEIGHT - LIFT_TIP_HEIGHT), 0.0, 1.0);
-				limit = MAX_LIFT_VOLT - (MAX_LIFT_VOLT - LIFT_MIN_POWER_TIP) * t;
+			double limit = MAX_LOWER_VOLT;
+			if (currentPos > tip_height) {
+				double t = std::clamp((currentPos - tip_height) / (lift_max - tip_height), 0.0, 1.0);
+				limit = MAX_LOWER_VOLT - (MAX_LOWER_VOLT - lift_min_power_tip) * t;
 			}
 			if (tipping) {
 				limit = std::min(limit, TIP_LIMIT_VOLT);
