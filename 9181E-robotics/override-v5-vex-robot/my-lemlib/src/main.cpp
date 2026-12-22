@@ -14,8 +14,10 @@ lv_obj_t *telemetry_view = nullptr;
 lv_obj_t *x_position_value = nullptr;
 lv_obj_t *y_position_value = nullptr;
 lv_obj_t *heading_value = nullptr;
-lv_obj_t *lift_value = nullptr;
+lv_obj_t *pitch_value = nullptr;
+lv_obj_t *drive_status = nullptr;
 std::atomic<bool> telemetryVisible{false};
+std::atomic<bool> driveCorrectionActive{false};
 
 namespace {
 lv_obj_t *createTelemetryCard(lv_obj_t *parent, const char *title, int32_t x, int32_t y, int32_t width) {
@@ -89,13 +91,12 @@ void initialize() {
 	x_position_value = createTelemetryCard(telemetry_view, "X POSITION  /  IN", margin, 54, card_width);
 	y_position_value = createTelemetryCard(telemetry_view, "Y POSITION  /  IN", right_x, 54, card_width);
 	heading_value = createTelemetryCard(telemetry_view, "HEADING  /  DEG", margin, second_row_y, card_width);
-	lift_value = createTelemetryCard(telemetry_view, "LIFT  /  DEG", right_x, second_row_y, card_width);
+	pitch_value = createTelemetryCard(telemetry_view, "PITCH  /  DEG", right_x, second_row_y, card_width);
 
-	lv_obj_t *hint = lv_label_create(telemetry_view);
-	lv_label_set_text(hint, "PRESS X TO SWITCH DISPLAY");
-	lv_obj_set_style_text_color(hint, lv_color_hex(0x7F8A9A), LV_PART_MAIN);
-	lv_obj_set_style_text_font(hint, &lv_font_montserrat_14, LV_PART_MAIN);
-	lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
+	drive_status = lv_label_create(telemetry_view);
+	lv_obj_set_style_text_color(drive_status, lv_color_hex(0x7F8A9A), LV_PART_MAIN);
+	lv_obj_set_style_text_font(drive_status, &lv_font_montserrat_14, LV_PART_MAIN);
+	lv_obj_align(drive_status, LV_ALIGN_BOTTOM_MID, 0, -4);
 
 	chassis.calibrate();
 
@@ -105,8 +106,19 @@ void initialize() {
 			lemlib::Pose pose = chassis.getPose();
 			lv_label_set_text_fmt(x_position_value, "%+.1f", pose.x);
 			lv_label_set_text_fmt(y_position_value, "%+.1f", pose.y);
-			lv_label_set_text_fmt(heading_value, "%.1f", pose.theta);
-			lv_label_set_text_fmt(lift_value, "%.1f", lift.get_position());
+			lv_label_set_text_fmt(heading_value, "%.1f", pose.theta * 180.0 / M_PI);
+			double pitch = imu.get_pitch();
+			if (std::isfinite(pitch)) {
+				lv_label_set_text_fmt(pitch_value, "%.1f", pitch);
+			} else {
+				lv_label_set_text(pitch_value, "IMU ERROR");
+			}
+			lv_label_set_text_fmt(
+				drive_status,
+				"LIFT: %.1f DEG  |  LEVELING: %s",
+				lift.get_position(),
+				driveCorrectionActive.load() ? "ACTIVE" : "READY"
+			);
 
 			bool showTelemetry = telemetryVisible.load();
 			if (showTelemetry != lastTelemetryVisible) {
@@ -173,18 +185,23 @@ claw.set_value(true);
 namespace {
 pros::Controller master(pros::E_CONTROLLER_MASTER);
 
-const double tip_pitch_limit = 12.0;
-const double tip_roll_limit = 12.0;
-const double tip_stuff = 2.0;
+constexpr double tip_pitch_limit = 12.0;
+constexpr double tip_roll_limit = 12.0;
+constexpr double tip_stuff = 2.0;
 
-const double tip_height = 100.0;
-const double lift_max = 300.0;
-const double lift_min_power_tip = 3.0;
-const double MAX_LIFT_VOLT = 12.0;
-const double MAX_LOWER_VOLT = 6.0;
-const double TIP_LIMIT_VOLT = 2.0;
+constexpr double tip_height = 100.0;
+constexpr double lift_max = 300.0;
+constexpr double lift_min_power_tip = 3.0;
+constexpr double MAX_LIFT_VOLT = 12.0;
+constexpr double MAX_LOWER_VOLT = 6.0;
+constexpr double TIP_LIMIT_VOLT = 2.0;
+constexpr double DRIVE_TIP_CORRECTION_GAIN = 3.0;
+constexpr int DRIVE_TIP_MAX_COMMAND = 38;
+constexpr int DRIVE_REENABLE_CENTER_THRESHOLD = 10;
 
 bool wasTipping = false;
+bool wasDriveCorrecting = false;
+bool awaitingDriveNeutral = false;
 
 double LiftTracking() {
 	return lift.get_position();
@@ -200,6 +217,34 @@ void opcontrol() {
 	while (true) {
 		int vroom = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
 		int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
+
+		double pitch = imu.get_pitch();
+		double roll = imu.get_roll();
+		bool pitchValid = std::isfinite(pitch);
+		bool driveTip = pitchValid &&
+		                (std::abs(pitch) > tip_pitch_limit ||
+		                 (wasDriveCorrecting && std::abs(pitch) > (tip_pitch_limit - tip_stuff)));
+		wasDriveCorrecting = driveTip;
+
+		if (driveTip) {
+			vroom = std::clamp(
+				static_cast<int>(-pitch * DRIVE_TIP_CORRECTION_GAIN),
+				-DRIVE_TIP_MAX_COMMAND,
+				DRIVE_TIP_MAX_COMMAND
+			);
+			turn = 0;
+			awaitingDriveNeutral = true;
+		} else if (awaitingDriveNeutral) {
+			if (std::abs(vroom) <= DRIVE_REENABLE_CENTER_THRESHOLD &&
+			    std::abs(turn) <= DRIVE_REENABLE_CENTER_THRESHOLD) {
+				awaitingDriveNeutral = false;
+			} else {
+				vroom = 0;
+				turn = 0;
+			}
+		}
+		driveCorrectionActive.store(driveTip);
+
 		chassis.arcade(vroom, turn);
 
 		// Toggle the Brain image on Button X
@@ -218,21 +263,21 @@ void opcontrol() {
 		}
 
 
-		// Manual lift control with improved anti-tip
+		// Manual lift control with anti-tip
 		double currentPos = LiftTracking();
-		double pitch = imu.get_pitch();
-		double roll = imu.get_roll();
-
-		// Anti-tip with hysteresis to prevent chattering at the threshold
-		bool extremeTip = std::abs(pitch) > tip_pitch_limit || std::abs(roll) > tip_roll_limit;
-		bool mildTip = std::abs(pitch) > (tip_pitch_limit - tip_stuff) ||
+		bool sensorError = !std::isfinite(pitch) || !std::isfinite(roll);
+		bool extremeTip = sensorError || std::abs(pitch) > tip_pitch_limit || std::abs(roll) > tip_roll_limit;
+		bool mildTip = sensorError || std::abs(pitch) > (tip_pitch_limit - tip_stuff) ||
 		               std::abs(roll) > (tip_roll_limit - tip_stuff);
 		bool tipping = extremeTip || (wasTipping && mildTip);
 		wasTipping = tipping;
 
 		double liftVolt = 0.0;
 
-		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L1)) {
+		bool lowerLift = master.get_digital(pros::E_CONTROLLER_DIGITAL_L1);
+		bool raiseLift = master.get_digital(pros::E_CONTROLLER_DIGITAL_R1);
+
+		if (lowerLift && !raiseLift) {
 			// Lower lift - reduce power as height increases, then boom when tipping
 			double limit = MAX_LOWER_VOLT;
 			if (currentPos > tip_height) {
@@ -244,13 +289,12 @@ void opcontrol() {
 			}
 			liftVolt = -limit;
 			lift.move_voltage(static_cast<std::int32_t>(liftVolt * 1000));
-		} else if (master.get_digital(pros::E_CONTROLLER_DIGITAL_R1)) {
+		} else if (raiseLift && !lowerLift) {
 			// Raise lift - cut to minimal power when tipping
 			liftVolt = tipping ? TIP_LIMIT_VOLT : MAX_LIFT_VOLT;
 			lift.move_voltage(static_cast<std::int32_t>(liftVolt * 1000));
 		} else {
-			lift.set_brake_mode_all(pros::MotorBrake::hold);
-			lift.brake();
+			lift.move_voltage(0);
 		}
 
 		pros::delay(20);
