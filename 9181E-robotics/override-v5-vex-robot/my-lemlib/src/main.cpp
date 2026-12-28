@@ -221,6 +221,7 @@ void autonomous() {
 	driverControlActive.store(false);
 	chassis.setPose({0, 0, 0});
 	claw.set_value(true);
+	chassis.setBrakeMode(pros::E_MOTOR_BRAKE_BRAKE);
 }
 
 namespace {
@@ -240,8 +241,7 @@ bool awaitingDriveNeutral = false;
 void opcontrol() {
 	driverControlActive.store(true);
 	lift.set_brake_mode_all(pros::MotorBrake::hold);
-	left_motor_group.set_brake_mode_all(pros::MotorBrake::coast);
-	right_motor_group.set_brake_mode_all(pros::MotorBrake::coast);
+	chassis.setBrakeMode(pros::E_MOTOR_BRAKE_COAST);
 
 	while (true) {
 		int vroom = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
