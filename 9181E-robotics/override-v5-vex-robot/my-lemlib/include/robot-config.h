@@ -1,6 +1,8 @@
 #ifndef _PROS_ROBOT_CONFIG_H_
 #define _PROS_ROBOT_CONFIG_H_
-#include "main.h"
+#include "pros/adi.hpp"
+#include "pros/imu.hpp"
+#include "pros/motor_group.hpp"
 #include "lemlib/api.hpp"
 
 

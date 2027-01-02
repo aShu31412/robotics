@@ -1,9 +1,4 @@
-#include "main.h"
 #include "robot-config.h"
-#include "pros/adi.hpp"
-#include "lemlib/api.hpp"
-#include "api.h"
-
 
 // left motor group
 pros::MotorGroup left_motor_group({-11,-5}, pros::MotorGears::green);
