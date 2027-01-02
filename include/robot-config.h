@@ -1,28 +1,22 @@
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include "v5.h"
-#include "v5_vcs.h"
-#include "vex.h"
+#ifndef _PROS_ROBOT_CONFIG_H_
+#define _PROS_ROBOT_CONFIG_H_
+#include "pros/adi.hpp"
+#include "pros/imu.hpp"
+#include "pros/motor_group.hpp"
+#include "lemlib/api.hpp"
 
 
 
+extern pros::MotorGroup left_motor_group;
+extern pros::MotorGroup right_motor_group;
+extern lemlib::Chassis chassis;
+extern pros::MotorGroup lift;
+extern pros::adi::Pneumatics claw;
+extern pros::Imu imu;
 
 
-// VEXcode devices
-extern brain Brain;
-extern controller Controller1;
-extern motor leftBackMotor;
-extern motor leftFrontMotor;
-extern motor RightFrontMotor;
-extern motor RightBackMotor;
-extern motor_group LeftMotor;
-extern motor_group RightMotor;
-extern motor liftMotorLeft;
-extern motor liftMotorRight;
-extern motor_group LiftGroup;
-extern pneumatics Claw;
-extern inertial InertialSensor;
 
+
+
+
+#endif
